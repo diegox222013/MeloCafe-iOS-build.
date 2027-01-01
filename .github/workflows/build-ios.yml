@@ -45,6 +45,32 @@ jobs:
           print("Patched ZArchive bundle install destination for iOS.")
           PY
 
+
+      - name: Patch iOS 27-only scene accessory APIs for Xcode 26 SDK
+        working-directory: MeloCafe-src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
+          s = p.read_text()
+          old_selection = """            let controller: ContentHostingController
+                      if #available(iOS 27.0, *) {
+                          controller = AccessoryContentHostingController()
+                      } else {
+                          controller = ContentHostingController()
+                      }"""
+          new_selection = "            let controller = ContentHostingController()"
+          if old_selection not in s:
+              raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
+          s = s.replace(old_selection, new_selection, 1)
+          marker = "\\n@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
+          head, found, _ = s.partition(marker)
+          if not found:
+              raise SystemExit("Expected iOS 27 accessory controller was not found; refusing to patch.")
+          p.write_text(head.rstrip() + "\\n")
+          print("Disabled the iOS 27-only accessory controller; standard app scene remains enabled.")
+          PY
+
       - name: Configure Cemu iOS framework
         working-directory: MeloCafe-src
         run: |
