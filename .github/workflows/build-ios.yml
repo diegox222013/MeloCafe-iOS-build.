@@ -51,18 +51,13 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
-          old_selection = """            let controller: ContentHostingController
-                      if #available(iOS 27.0, *) {
-                          controller = AccessoryContentHostingController()
-                      } else {
-                          controller = ContentHostingController()
-                      }"""
-          new_selection = "            let controller = ContentHostingController()"
-          if old_selection not in s:
+          pattern = r"            let controller: ContentHostingController\\n            if #available\\(iOS 27\\.0, \\*\\) \\{\\n                controller = AccessoryContentHostingController\\(\\)\\n            \\} else \\{\\n                controller = ContentHostingController\\(\\)\\n            \\}"
+          s, count = re.subn(pattern, "            let controller = ContentHostingController()", s, count=1)
+          if count != 1:
               raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
-          s = s.replace(old_selection, new_selection, 1)
           marker = "\\n@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
           head, found, _ = s.partition(marker)
           if not found:
