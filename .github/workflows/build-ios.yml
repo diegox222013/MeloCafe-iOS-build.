@@ -1,0 +1,67 @@
+name: Build MeloCafe 1.2 (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+
+      - name: Checkout MeloCafe 1.2 source
+        uses: actions/checkout@v4
+        with:
+          repository: stossy11/MeloCafe
+          ref: '1.2'
+          submodules: recursive
+          path: MeloCafe-src
+
+      - name: Show Xcode and available schemes
+        working-directory: MeloCafe-src
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project MeloCafe/MeloCafe.xcodeproj
+
+      - name: Build for physical iOS devices
+        working-directory: MeloCafe-src
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MeloCafe/MeloCafe.xcodeproj \
+            -scheme MeloCafe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/MeloCafe.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/MeloCafe-1.2-unsigned.ipa"
+          ls -lh "$RUNNER_TEMP/MeloCafe-1.2-unsigned.ipa"
+
+      - name: Upload IPA and build log
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeloCafe-1.2-unsigned-IPA
+          path: |
+            ${{ runner.temp }}/MeloCafe-1.2-unsigned.ipa
+            ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: error
+          retention-days: 14
