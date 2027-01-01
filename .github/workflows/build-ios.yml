@@ -26,6 +26,21 @@ jobs:
           submodules: recursive
           path: MeloCafe-src
 
+      - name: Install iOS build dependencies
+        run: |
+          brew install nasm automake libtool
+
+      - name: Configure Cemu iOS framework
+        working-directory: MeloCafe-src
+        run: |
+          cmake -S . -B build \
+            -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_VCPKG=ON
+
       - name: Show Xcode and available schemes
         working-directory: MeloCafe-src
         run: |
