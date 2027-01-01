@@ -30,6 +30,21 @@ jobs:
         run: |
           brew install nasm automake libtool
 
+      - name: Patch ZArchive install rule for iOS
+        working-directory: MeloCafe-src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("dependencies/ZArchive/CMakeLists.txt")
+          s = p.read_text()
+          old = "install(TARGETS zarchiveTool)"
+          new = "install(TARGETS zarchiveTool BUNDLE DESTINATION . RUNTIME DESTINATION bin)"
+          if old not in s:
+              raise SystemExit("Expected ZArchive install rule was not found; refusing to patch.")
+          p.write_text(s.replace(old, new, 1))
+          print("Patched ZArchive bundle install destination for iOS.")
+          PY
+
       - name: Configure Cemu iOS framework
         working-directory: MeloCafe-src
         run: |
