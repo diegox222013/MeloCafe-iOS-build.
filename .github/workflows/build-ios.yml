@@ -54,15 +54,15 @@ jobs:
           import re
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
-          pattern = r"            let controller: ContentHostingController\\n            if #available\\(iOS 27\\.0, \\*\\) \\{\\n                controller = AccessoryContentHostingController\\(\\)\\n            \\} else \\{\\n                controller = ContentHostingController\\(\\)\\n            \\}"
+          pattern = r"            let controller: ContentHostingController\n            if #available\(iOS 27\.0, \*\) \{\n                controller = AccessoryContentHostingController\(\)\n            \} else \{\n                controller = ContentHostingController\(\)\n            \}"
           s, count = re.subn(pattern, "            let controller = ContentHostingController()", s, count=1)
           if count != 1:
               raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
-          marker = "\\n@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
+          marker = "\n@available(iOS 27.0, *)\nfinal class AccessoryContentHostingController"
           head, found, _ = s.partition(marker)
           if not found:
               raise SystemExit("Expected iOS 27 accessory controller was not found; refusing to patch.")
-          p.write_text(head.rstrip() + "\\n")
+          p.write_text(head.rstrip() + "\n")
           print("Disabled the iOS 27-only accessory controller; standard app scene remains enabled.")
           PY
 
