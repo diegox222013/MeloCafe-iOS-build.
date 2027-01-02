@@ -1,0 +1,60 @@
+name: Build Cemu Android 0.5 with Cemu-Link
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/cemulink-android-lan
+    paths:
+      - 'android/CemuLink-Android.patch'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout integration files
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.25.0"
+
+      - name: Download Cemu Android 0.5 source
+        run: |
+          git clone --depth 1 --recurse-submodules --branch 0.5 https://github.com/SSimco/Cemu.git cemu-src
+          test -f cemu-src/src/android/gradlew
+          chmod +x cemu-src/src/android/gradlew
+
+      - name: Verify and apply Cemu-Link patch
+        run: |
+          patch --dry-run -d cemu-src -p1 < android/CemuLink-Android.patch
+          patch -d cemu-src -p1 < android/CemuLink-Android.patch
+
+      - name: Build debug APK (arm64-v8a)
+        working-directory: cemu-src/src/android
+        env:
+          EMULATOR_VERSION_MAJOR: '0'
+          EMULATOR_VERSION_MINOR: '5'
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cemu-0.5-CemuLink-Android-debug
+          path: cemu-src/src/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
