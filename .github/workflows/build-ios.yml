@@ -66,6 +66,10 @@ jobs:
           print("Disabled the iOS 27-only accessory controller; standard app scene remains enabled.")
           PY
 
+      - name: Apply Cemu-Link LAN room prototype
+        run: |
+          python3 Source/CemuLinkPatch.py
+
       - name: Configure Cemu iOS framework
         working-directory: MeloCafe-src
         run: |
