@@ -56,41 +56,31 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
 
-          # Remove the iOS 27-only scene-controller selection without depending
-          # on exact whitespace or line endings.
-          s, scene_count = re.subn(
-              r"(?ms)^\s*let controller:\s*ContentHostingController\s*"
-              r"if #available\(iOS 27\.0, \*\) \{.*?^\s*\}\s*"
-              r"(?=CemuUIKit_SetMainWindow\(window\))",
-              "            let controller = ContentHostingController()\n            ",
-              s,
-              count=1,
-          )
-          if scene_count != 1:
-              raise SystemExit(f"Expected one scene-controller selection, found {scene_count}; refusing to patch.")
+          start_marker = "            let controller: ContentHostingController"
+          end_marker = "            CemuUIKit_SetMainWindow(window)"
+          start = s.find(start_marker)
+          end = s.find(end_marker, start)
+          if start < 0 or end < 0:
+              raise SystemExit("Scene-controller block not found; refusing to patch.")
 
-          # The accessory subclass is the final declaration in the upstream
-          # file and references APIs absent from the Xcode 26 SDK.
-          s, accessory_count = re.subn(
-              r"(?ms)^@available\(iOS 27\.0, \*\)\s*"
-              r"^final class AccessoryContentHostingController:.*\Z",
-              "",
-              s,
-              count=1,
-          )
-          if accessory_count != 1:
-              raise SystemExit(f"Expected one iOS 27 accessory controller, found {accessory_count}; refusing to patch.")
+          replacement = "            let controller = ContentHostingController()\\n"
+          s = s[:start] + replacement + s[end:]
+
+          accessory_marker = "@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
+          accessory_start = s.find(accessory_marker)
+          if accessory_start < 0:
+              raise SystemExit("iOS 27 accessory class not found; refusing to patch.")
+          s = s[:accessory_start].rstrip() + "\\n"
 
           if "AccessoryContentHostingController" in s:
-              raise SystemExit("An accessory-controller reference remains; refusing to continue.")
+              raise SystemExit("Accessory class reference remains; refusing to continue.")
 
-          p.write_text(s.rstrip() + "\n")
-          print("Removed iOS 27-only accessory APIs; standard app scene remains enabled.")
+          p.write_text(s)
+          print("Removed iOS 27-only accessory controller for Xcode 26.")
           PY
 
       - name: Apply Cemu-Link LAN room prototype
