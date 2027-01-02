@@ -1,2 +1,0 @@
-Patch de integración Cemu-Link para Cemu Android 0.5. Aplicar desde la raíz del código fuente con: git apply "Cemu código/CemuLink-Android.patch". Incluye pantalla Compose, navegación desde el menú, descubrimiento NSD y conexión TCP de prueba. No implementa juego compartido ni NEX/PRUDP.
-
