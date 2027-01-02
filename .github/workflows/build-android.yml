@@ -33,7 +33,7 @@ jobs:
 
       - name: Install Android NDK and CMake
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.25.0"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
 
       - name: Download Cemu Android 0.5 source
         run: |
