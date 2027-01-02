@@ -1,0 +1,351 @@
+diff -ruN a/src/android/app/src/main/AndroidManifest.xml b/src/android/app/src/main/AndroidManifest.xml
+--- a/src/android/app/src/main/AndroidManifest.xml	2026-04-25 21:27:04.000000000 +0000
++++ b/src/android/app/src/main/AndroidManifest.xml	2027-01-02 00:54:46.297071003 +0000
+@@ -3,6 +3,8 @@
+     xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+     <uses-permission android:name="android.permission.VIBRATE" />
+ 
+     <uses-feature
+diff -ruN a/src/android/app/src/main/java/info/cemu/cemu/cemulink/CemuLinkScreen.kt b/src/android/app/src/main/java/info/cemu/cemu/cemulink/CemuLinkScreen.kt
+--- a/src/android/app/src/main/java/info/cemu/cemu/cemulink/CemuLinkScreen.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/src/android/app/src/main/java/info/cemu/cemu/cemulink/CemuLinkScreen.kt	2027-01-02 00:56:00.790656436 +0000
+@@ -0,0 +1,265 @@
++package info.cemu.cemu.cemulink
++
++import android.content.Context
++import android.net.nsd.NsdManager
++import android.net.nsd.NsdServiceInfo
++import android.os.Handler
++import android.os.Looper
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.Button
++import androidx.compose.material3.Card
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateListOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import java.net.ServerSocket
++import java.net.Socket
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.atomic.AtomicBoolean
++
++private const val CEMU_LINK_SERVICE_TYPE = "_cemulink._tcp."
++private const val CEMU_LINK_PROTOCOL = "CEMULINK/1"
++
++private data class CemuLinkRoom(val name: String, val host: String, val port: Int) {
++    val key: String get() = "$host:$port"
++}
++
++@Composable
++fun CemuLinkScreen(onBack: () -> Unit) {
++    val context = LocalContext.current
++    var roomName by remember { mutableStateOf("Cemu Android") }
++    var status by remember { mutableStateOf("Desconectado") }
++    val rooms = remember { mutableStateListOf<CemuLinkRoom>() }
++    val manager = remember(context) {
++        CemuLinkManager(context) { message ->
++            Handler(Looper.getMainLooper()).post { status = message }
++        }
++    }
++
++    DisposableEffect(manager) {
++        onDispose { manager.stop() }
++    }
++
++    Column(
++        modifier = Modifier.fillMaxSize().padding(20.dp),
++        verticalArrangement = Arrangement.spacedBy(12.dp)
++    ) {
++        Text("Cemu-Link", style = MaterialTheme.typography.headlineMedium)
++        Text("Conexión local entre emuladores", style = MaterialTheme.typography.bodyMedium)
++        OutlinedTextField(
++            value = roomName,
++            onValueChange = { roomName = it },
++            label = { Text("Nombre de sala") },
++            singleLine = true,
++            modifier = Modifier.fillMaxWidth()
++        )
++        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = { manager.createRoom(roomName.ifBlank { "Cemu Android" }) }) {
++                Text("Crear sala")
++            }
++            OutlinedButton(onClick = {
++                rooms.clear()
++                manager.search { found ->
++                    rooms.clear()
++                    rooms.addAll(found)
++                }
++            }) { Text("Buscar salas") }
++        }
++        Text("Estado: $status", style = MaterialTheme.typography.bodyMedium)
++        Text("Salas encontradas", style = MaterialTheme.typography.titleMedium)
++        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            items(rooms, key = { it.key }) { room ->
++                Card(modifier = Modifier.fillMaxWidth()) {
++                    Row(
++                        modifier = Modifier.fillMaxWidth().padding(12.dp),
++                        horizontalArrangement = Arrangement.SpaceBetween
++                    ) {
++                        Column(modifier = Modifier.weight(1f)) {
++                            Text(room.name)
++                            Text("${room.host}:${room.port}", style = MaterialTheme.typography.bodySmall)
++                        }
++                        Button(onClick = { manager.join(room) }) { Text("Unirse") }
++                    }
++                }
++            }
++        }
++        OutlinedButton(onClick = { manager.stop(); rooms.clear() }) { Text("Detener") }
++        TextButton(onClick = onBack) { Text("Volver") }
++    }
++}
++
++/** Optional LAN discovery and TCP handshake; does not touch the emulation core. */
++private class CemuLinkManager(
++    context: Context,
++    private val report: (String) -> Unit
++) {
++    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
++    private val mainHandler = Handler(Looper.getMainLooper())
++    @Volatile private var serverSocket: ServerSocket? = null
++    @Volatile private var acceptThread: Thread? = null
++    @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
++    @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
++    private val discovered = ConcurrentHashMap<String, CemuLinkRoom>()
++    private val stopped = AtomicBoolean(false)
++
++    fun createRoom(name: String) {
++        stop()
++        stopped.set(false)
++        Thread({
++            try {
++                val server = ServerSocket(0)
++                serverSocket = server
++                val service = NsdServiceInfo().apply {
++                    serviceName = name.take(50)
++                    serviceType = CEMU_LINK_SERVICE_TYPE
++                    port = server.localPort
++                }
++                val registration = object : NsdManager.RegistrationListener {
++                    override fun onServiceRegistered(info: NsdServiceInfo) {
++                        postStatus("Sala anunciada: ${info.serviceName}")
++                    }
++                    override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
++                        postStatus("Error anunciando sala ($errorCode)")
++                    }
++                    override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
++                    override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) {
++                        postStatus("Error retirando sala ($errorCode)")
++                    }
++                }
++                registrationListener = registration
++                nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, registration)
++                postStatus("Esperando conexión…")
++                acceptThread = Thread({
++                    while (!server.isClosed && !stopped.get()) {
++                        try {
++                            val client = server.accept()
++                            Thread({ handleClient(client) }, "CemuLink-client").start()
++                        } catch (_: Exception) {
++                            if (!server.isClosed) postStatus("Error aceptando conexión")
++                        }
++                    }
++                }, "CemuLink-server").also { it.start() }
++            } catch (e: Exception) {
++                postStatus("No se pudo crear la sala: ${e.message}")
++            }
++        }, "CemuLink-create-room").start()
++    }
++
++    private fun handleClient(socket: Socket) {
++        socket.use { client ->
++            try {
++                client.soTimeout = 5000
++                val request = client.getInputStream().bufferedReader(Charsets.UTF_8).readLine()
++                if (request?.startsWith("$CEMU_LINK_PROTOCOL JOIN") == true) {
++                    client.getOutputStream().write("$CEMU_LINK_PROTOCOL OK\n".toByteArray(Charsets.UTF_8))
++                    postStatus("Dispositivo conectado: ${client.inetAddress.hostAddress}")
++                } else {
++                    client.getOutputStream().write("$CEMU_LINK_PROTOCOL REJECT\n".toByteArray(Charsets.UTF_8))
++                }
++            } catch (e: Exception) {
++                postStatus("Error de conexión: ${e.message}")
++            }
++        }
++    }
++
++    fun search(onRooms: (List<CemuLinkRoom>) -> Unit) {
++        stopDiscovery()
++        discovered.clear()
++        val listener = object : NsdManager.DiscoveryListener {
++            override fun onDiscoveryStarted(serviceType: String) = postStatus("Buscando salas en la red local…")
++            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
++                if (serviceInfo.serviceType.trimEnd('.') != CEMU_LINK_SERVICE_TYPE.trimEnd('.')) return
++                try {
++                    nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
++                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
++                            postStatus("No se pudo resolver una sala ($errorCode)")
++                        }
++                        override fun onServiceResolved(info: NsdServiceInfo) {
++                            val address = info.host?.hostAddress ?: return
++                            val room = CemuLinkRoom(info.serviceName, address, info.port)
++                            discovered[room.key] = room
++                            mainHandler.post { onRooms(discovered.values.sortedBy { it.name }) }
++                        }
++                    })
++                } catch (e: Exception) {
++                    postStatus("Error resolviendo sala: ${e.message}")
++                }
++            }
++            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
++                discovered.entries.removeAll { it.value.name == serviceInfo.serviceName }
++                mainHandler.post { onRooms(discovered.values.sortedBy { it.name }) }
++            }
++            override fun onDiscoveryStopped(serviceType: String) = Unit
++            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
++                postStatus("Error buscando salas ($errorCode)")
++                try { nsd.stopServiceDiscovery(this) } catch (_: Exception) { }
++            }
++            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
++                postStatus("Error deteniendo búsqueda ($errorCode)")
++            }
++        }
++        discoveryListener = listener
++        try {
++            nsd.discoverServices(CEMU_LINK_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
++        } catch (e: Exception) {
++            postStatus("No se pudo iniciar búsqueda: ${e.message}")
++        }
++    }
++
++    fun join(room: CemuLinkRoom) {
++        Thread({
++            try {
++                Socket(room.host, room.port).use { socket ->
++                    socket.soTimeout = 5000
++                    socket.getOutputStream().write("$CEMU_LINK_PROTOCOL JOIN\n".toByteArray(Charsets.UTF_8))
++                    val response = socket.getInputStream().bufferedReader(Charsets.UTF_8).readLine()
++                    postStatus(if (response == "$CEMU_LINK_PROTOCOL OK") "Conectado a ${room.name}" else "Respuesta inesperada de ${room.name}")
++                }
++            } catch (e: Exception) {
++                postStatus("No se pudo conectar: ${e.message}")
++            }
++        }, "CemuLink-join").start()
++    }
++
++    fun stop() {
++        stopped.set(true)
++        stopDiscovery()
++        registrationListener?.let { listener ->
++            try { nsd.unregisterService(listener) } catch (_: Exception) { }
++        }
++        registrationListener = null
++        try { serverSocket?.close() } catch (_: Exception) { }
++        serverSocket = null
++        acceptThread = null
++        postStatus("Desconectado")
++    }
++
++    private fun stopDiscovery() {
++        discoveryListener?.let { listener ->
++            try { nsd.stopServiceDiscovery(listener) } catch (_: Exception) { }
++        }
++        discoveryListener = null
++    }
++
++    private fun postStatus(message: String) {
++        mainHandler.post { report(message) }
++    }
++}
+diff -ruN a/src/android/app/src/main/java/info/cemu/cemu/games/GamesNavigation.kt b/src/android/app/src/main/java/info/cemu/cemu/games/GamesNavigation.kt
+--- a/src/android/app/src/main/java/info/cemu/cemu/games/GamesNavigation.kt	2026-04-25 21:27:04.000000000 +0000
++++ b/src/android/app/src/main/java/info/cemu/cemu/games/GamesNavigation.kt	2027-01-02 00:54:46.297454698 +0000
+@@ -9,6 +9,7 @@
+ import androidx.navigation.NavHostController
+ import androidx.navigation.compose.composable
+ import androidx.navigation.compose.navigation
++import info.cemu.cemu.cemulink.CemuLinkScreen
+ import info.cemu.cemu.games.details.GameDetailsScreen
+ import info.cemu.cemu.games.list.GamesListScreen
+ import info.cemu.cemu.games.profile.GameProfileEditScreen
+@@ -27,6 +28,9 @@
+ 
+     @Serializable
+     object GameProfileEditRoute
++
++    @Serializable
++    object CemuLinkRoute
+ }
+ 
+ private inline fun <reified T : Any> NavGraphBuilder.composableGameScreen(
+@@ -75,8 +79,10 @@
+                 goToTitleManager = goToTitleManager,
+                 goToGraphicPacks = goToGraphicPacks,
+                 goToAboutCemu = goToAboutCemu,
++                goToCemuLink = { navController.navigate(GameListRoutes.CemuLinkRoute) },
+             )
+         }
++        composable<GameListRoutes.CemuLinkRoute> { CemuLinkScreen(onBack = { navController.popBackStack() }) }
+         composableGameScreen<GameListRoutes.GameDetailsRoute>(navController) { game ->
+             GameDetailsScreen(
+                 game = game,
+diff -ruN a/src/android/app/src/main/java/info/cemu/cemu/games/list/GamesListScreen.kt b/src/android/app/src/main/java/info/cemu/cemu/games/list/GamesListScreen.kt
+--- a/src/android/app/src/main/java/info/cemu/cemu/games/list/GamesListScreen.kt	2026-04-25 21:27:04.000000000 +0000
++++ b/src/android/app/src/main/java/info/cemu/cemu/games/list/GamesListScreen.kt	2027-01-02 00:54:46.297761705 +0000
+@@ -83,6 +83,7 @@
+     goToTitleManager: () -> Unit,
+     goToGraphicPacks: () -> Unit,
+     goToAboutCemu: () -> Unit,
++    goToCemuLink: () -> Unit,
+     tryCreateShortcut: (Game) -> Boolean,
+ ) {
+     val lifecycleOwner = LocalLifecycleOwner.current
+@@ -117,6 +118,7 @@
+                         goToTitleManager = goToTitleManager,
+                         goToGraphicPacks = goToGraphicPacks,
+                         goToAboutCemu = goToAboutCemu,
++                        goToCemuLink = goToCemuLink,
+                         openCemuFolder = {
+                             if (!tryOpenCemuFolder(context)) {
+                                 snackbarHostState.showMessage(
+@@ -393,6 +395,7 @@
+     goToTitleManager: () -> Unit,
+     goToGraphicPacks: () -> Unit,
+     goToAboutCemu: () -> Unit,
++    goToCemuLink: () -> Unit,
+ ) {
+     var expandMenu by remember { mutableStateOf(false) }
+ 
+@@ -421,6 +424,10 @@
+         onDismissRequest = { expandMenu = false }
+     ) {
+         DropdownMenuItem(
++            onClick = goToCemuLink,
++            text = "Cemu-Link"
++        )
++        DropdownMenuItem(
+             onClick = goToSettings,
+             text = tr("Settings")
+         )
