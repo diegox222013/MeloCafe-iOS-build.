@@ -4,7 +4,7 @@ content = Path("MeloCafe/MeloCafe/UI/ContentView.swift")
 s = content.read_text()
 
 if "struct CemuLinkView: View" not in s:
-    s = s.replace("import MetalKit\n", "import MetalKit\nimport Network\n", 1)
+    s = s.replace("import MetalKit\n", "import MetalKit\nimport Combine\nimport Network\n", 1)
     old = """                    SettingsView()
                         .tabItem {
                             Label("Settings", systemImage: "gearshape.fill")
