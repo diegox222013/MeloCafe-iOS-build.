@@ -51,7 +51,6 @@ jobs:
           print("Patched ZArchive bundle install destination for iOS.")
           PY
 
-
       - name: Patch iOS 27-only scene accessory APIs for Xcode 26 SDK
         working-directory: MeloCafe-src
         run: |
@@ -60,7 +59,7 @@ jobs:
           import re
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
-          pattern = r"            let controller: ContentHostingController\n            if #available\(iOS 27\.0, \*\) \{\n                controller = AccessoryContentHostingController\(\)\n            \} else \{\n                controller = ContentHostingController\(\)\n            \}"
+          pattern = r"            let controller: ContentHostingController\n            if #available\(iOS 27\.0, \*\) \{\n                controller = AccessoryContentHostingController\(\)\n            \} else \{\n                controller = ContentHostingController\(\)\}"
           s, count = re.subn(pattern, "            let controller = ContentHostingController()", s, count=1)
           if count != 1:
               raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
@@ -76,6 +75,11 @@ jobs:
         working-directory: MeloCafe-src
         run: |
           python3 ../CemuLink-tools/Source/CemuLinkPatch.py
+
+      - name: Add Cemu-Link room chat
+        working-directory: MeloCafe-src
+        run: |
+          python3 ../CemuLink-tools/Source/CemuLinkChatPatch.py
 
       - name: Configure Cemu iOS framework
         working-directory: MeloCafe-src
@@ -121,7 +125,7 @@ jobs:
       - name: Upload IPA and build log
         uses: actions/upload-artifact@v4
         with:
-          name: MeloCafe-1.2-unsigned-IPA
+          name: MeloCafe-1.2-unsigned-IPA-chat
           path: |
             ${{ runner.temp }}/MeloCafe-1.2-unsigned.ipa
             ${{ runner.temp }}/xcodebuild.log
