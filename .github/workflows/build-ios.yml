@@ -70,12 +70,20 @@ jobs:
           replacement = "            let controller = ContentHostingController()\\n"
           s = s[:start] + replacement + s[end:]
 
-          accessory_marker = "@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
-          accessory_start = s.find(accessory_marker)
-          if accessory_start < 0:
-              raise SystemExit("iOS 27 accessory class not found; refusing to patch.")
-          s = s[:accessory_start].rstrip() + "\\n"
+          class_marker = "final class AccessoryContentHostingController"
+          class_start = s.find(class_marker)
+          if class_start < 0 or s.find(class_marker, class_start + 1) >= 0:
+              raise SystemExit("Expected exactly one iOS 27 accessory class; refusing to patch.")
 
+          annotation = "@available(iOS 27.0, *)"
+          annotation_start = s.rfind(annotation, 0, class_start)
+          if annotation_start < 0:
+              raise SystemExit("Accessory class availability annotation not found; refusing to patch.")
+          between = s[annotation_start + len(annotation):class_start]
+          if between.strip():
+              raise SystemExit("Unexpected text between availability annotation and class; refusing to patch.")
+
+          s = s[:annotation_start].rstrip() + "\\n"
           if "AccessoryContentHostingController" in s:
               raise SystemExit("Accessory class reference remains; refusing to continue.")
 
