@@ -56,21 +56,41 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
-          start_marker = "            let controller: ContentHostingController"
-          end_marker = "            CemuUIKit_SetMainWindow(window)"
-          start = s.find(start_marker)
-          end = s.find(end_marker, start)
-          if start < 0 or end < 0:
-              raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
-          s = s[:start] + "            let controller = ContentHostingController()\\n" + s[end:]
-          accessory_marker = "\\n@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
-          head, found, _ = s.partition(accessory_marker)
-          if not found:
-              raise SystemExit("Expected iOS 27 accessory controller was not found; refusing to patch.")
-          p.write_text(head.rstrip() + "\\n")
-          print("Disabled the iOS 27-only accessory controller; standard app scene remains enabled.")
+
+          # Remove the iOS 27-only scene-controller selection without depending
+          # on exact whitespace or line endings.
+          s, scene_count = re.subn(
+              r"(?ms)^\\s*let controller:\\s*ContentHostingController\\s*"
+              r"if #available\\(iOS 27\\.0, \\*\\) \\{.*?^\\s*\\}\\s*"
+              r"(?=CemuUIKit_SetMainWindow\\(window\\))",
+              "            let controller = ContentHostingController()\\n            ",
+              s,
+              count=1,
+          )
+          if scene_count != 1:
+              raise SystemExit(f"Expected one scene-controller selection, found {scene_count}; refusing to patch.")
+
+          # The accessory subclass is the final declaration in the upstream
+          # file and references APIs absent from the Xcode 26 SDK.
+          s, accessory_count = re.subn(
+              r"(?ms)^@available\\(iOS 27\\.0, \\*\\)\\s*"
+              r"^final class AccessoryContentHostingController:.*\\Z",
+              "",
+              s,
+              count=1,
+          )
+          if accessory_count != 1:
+              raise SystemExit(f"Expected one iOS 27 accessory controller, found {accessory_count}; refusing to patch.")
+
+          if "AccessoryContentHostingController" in s:
+              raise SystemExit("An accessory-controller reference remains; refusing to continue.")
+
+          p.write_text(s.rstrip() + "\\n")
+          print("Removed iOS 27-only accessory APIs; standard app scene remains enabled.")
           PY
 
       - name: Apply Cemu-Link LAN room prototype
