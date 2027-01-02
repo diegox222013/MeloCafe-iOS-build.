@@ -1,0 +1,2 @@
+d0e05f58aef9f1c7b30f9a67876a0d3a89cfde2fbad6cdb04d890729ef3b494c  Android/CemuLink-Android-0.2-chat-debug.apk
+f1dac054fd7e8067fff98f347e4c2a22f79a0d1947e36d2b64673682f262d427  iOS/CemuLink-iOS-0.2-chat-build30-unsigned.ipa
