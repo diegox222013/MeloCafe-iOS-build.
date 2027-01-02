@@ -91,6 +91,24 @@ jobs:
           print("Removed iOS 27-only accessory controller for Xcode 26.")
           PY
 
+      - name: Validate patched iOS scene source
+        working-directory: MeloCafe-src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
+          s = p.read_text()
+          if "AccessoryContentHostingController" in s:
+              raise SystemExit("Removed iOS 27 accessory controller is still referenced.")
+          if "let controller = ContentHostingController()\\\\n" in s:
+              raise SystemExit("Literal escaped newline found after scene-controller replacement.")
+          if "let controller = ContentHostingController()" not in s:
+              raise SystemExit("Compatible scene controller initialization is missing.")
+          if "controller.open(pendingURLs)" not in s or "window.rootViewController = controller" not in s:
+              raise SystemExit("Scene startup flow was damaged by compatibility patch.")
+          print("Patched scene source passed structural validation.")
+          PY
+
       - name: Apply Cemu-Link LAN room prototype
         working-directory: MeloCafe-src
         run: |
