@@ -56,18 +56,20 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("MeloCafe/MeloCafe/UI/MeloCafeApp.swift")
           s = p.read_text()
-          pattern = r"            let controller: ContentHostingController\n            if #available\(iOS 27\.0, \*\) \{\n                controller = AccessoryContentHostingController\(\)\n            \} else \{\n                controller = ContentHostingController\(\)\}"
-          s, count = re.subn(pattern, "            let controller = ContentHostingController()", s, count=1)
-          if count != 1:
+          start_marker = "            let controller: ContentHostingController"
+          end_marker = "            CemuUIKit_SetMainWindow(window)"
+          start = s.find(start_marker)
+          end = s.find(end_marker, start)
+          if start < 0 or end < 0:
               raise SystemExit("Expected scene-controller selection was not found; refusing to patch.")
-          marker = "\n@available(iOS 27.0, *)\nfinal class AccessoryContentHostingController"
-          head, found, _ = s.partition(marker)
+          s = s[:start] + "            let controller = ContentHostingController()\\n" + s[end:]
+          accessory_marker = "\\n@available(iOS 27.0, *)\\nfinal class AccessoryContentHostingController"
+          head, found, _ = s.partition(accessory_marker)
           if not found:
               raise SystemExit("Expected iOS 27 accessory controller was not found; refusing to patch.")
-          p.write_text(head.rstrip() + "\n")
+          p.write_text(head.rstrip() + "\\n")
           print("Disabled the iOS 27-only accessory controller; standard app scene remains enabled.")
           PY
 
