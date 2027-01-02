@@ -67,7 +67,7 @@ jobs:
           if start < 0 or end < 0:
               raise SystemExit("Scene-controller block not found; refusing to patch.")
 
-          replacement = "            let controller = ContentHostingController()\\n"
+          replacement = "            let controller = ContentHostingController()" + chr(10)
           s = s[:start] + replacement + s[end:]
 
           class_marker = "final class AccessoryContentHostingController"
@@ -83,7 +83,7 @@ jobs:
           if between.strip():
               raise SystemExit("Unexpected text between availability annotation and class; refusing to patch.")
 
-          s = s[:annotation_start].rstrip() + "\\n"
+          s = s[:annotation_start].rstrip() + chr(10)
           if "AccessoryContentHostingController" in s:
               raise SystemExit("Accessory class reference remains; refusing to continue.")
 
